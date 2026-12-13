@@ -5,7 +5,7 @@ Learn-by-doing SPIFFE/SPIRE on kind: two Go gRPC services (`checkout` →
 pods that fail differently.
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph CP["Control plane"]
         S["SPIRE Server (StatefulSet)<br/>CA + registration entries"]
         CM["Spire Controller Manager<br/>watches ClusterSPIFFEID"]
