@@ -1,0 +1,14 @@
+global:
+  spire:
+    clusterName: spire-toy
+    trustDomain: example.org
+spire-server:
+  controllerManager:
+    identities:
+      clusterSPIFFEIDs:
+        default:
+          namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [shop]

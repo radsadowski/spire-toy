@@ -1,0 +1,13 @@
+syntax = "proto3";
+package inventory;
+
+option go_package = "github.com/radsadowski/spire-toy/api/inventory;inventory";
+
+service Inventory {
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+}
+message ReserveRequest { string sku = 1; int32 qty = 2; }
+message ReserveResponse { bool ok = 1; }
+message GetRequest { string sku = 1; }
+message GetResponse { int32 available = 1; }

@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"time"
+
+	pb "github.com/radsawdowski/spire-toy/api/inventory"
+	"github.com/radsawdowski/spire-toy/internal/authz"
+	"github.com/spiffe/go-spiffe/v2/spiffegrpc/grpccredentials"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
+	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+// Server that implements UserService
+type server struct {
+	pb.UnimplementedInventoryServer
+}
+
+func (s *server) Reserve(ctx context.Context, req *pb.ReserveRequest) (*pb.ReserveResponse, error) {
+	id, ok := grpccredentials.PeerIDFromContext(ctx)
+	log.Printf("Reserve peer=%s ok=%v", id, ok)
+	log.Printf("Received Reserve request: Sku=%s, Qty=%d", req.Sku, req.Qty)
+	return &pb.ReserveResponse{Ok: true}, nil
+}
+
+func (s *server) Get(ctx context.Context, req *pb.GetRequest) (*pb.GetResponse, error) {
+	log.Printf("Received Get request: Sku=%s", req.Sku)
+	return &pb.GetResponse{Available: 10}, nil
+}
+
+func main() {
+	// chekout is the only SPIFFE ID allowed to call the Reserve and Get methods
+	checkout := spiffeid.RequireFromString("spiffe://example.org/ns/shop/sa/checkout")
+	reporting := spiffeid.RequireFromString("spiffe://example.org/ns/shop/sa/reporting")
+
+	// policy defines which SPIFFE IDs are allowed to call which gRPC methods
+	policy := authz.Policy{
+		"/inventory.Inventory/Reserve": {checkout},
+		"/inventory.Inventory/Get":     {checkout, reporting},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// source obtains the X.509 SVID and bundle from the Workload API
+	source, err := workloadapi.NewX509Source(ctx)
+	cancel()
+	if err != nil {
+		log.Fatalf("no SVID within 30s: %v", err)
+	}
+	defer source.Close()
+
+	// td is the trust domain that is allowed to call the gRPC methods
+	td := spiffeid.RequireTrustDomainFromString("example.org")
+
+	// creds is the gRPC server credentials that require mTLS and authorize any SPIFFE ID in the trust domain
+	creds := grpccredentials.MTLSServerCredentials(source, source,
+		tlsconfig.AuthorizeMemberOf(td))
+
+	// srv is the gRPC server that uses the credentials and the authorization policy
+	srv := grpc.NewServer(grpc.Creds(creds),
+		grpc.ChainUnaryInterceptor(authz.Unary(policy)),
+		grpc.ChainStreamInterceptor(authz.Stream(policy)))
+
+	healthpb.RegisterHealthServer(srv, health.NewServer())
+
+	lis, err := net.Listen("tcp", ":8443")
+	if err != nil {
+		log.Fatalf("failed to listen: %v", err)
+	}
+	pb.RegisterInventoryServer(srv, &server{})
+
+	log.Println("Server running on port 8443")
+
+	if err := srv.Serve(lis); err != nil {
+		log.Fatalf("failed to serve: %v", err)
+	}
+}
