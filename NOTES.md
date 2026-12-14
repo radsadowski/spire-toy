@@ -188,3 +188,59 @@ Getting an identity only changes authentication. With an SVID the rogue pod
 completes the handshake and becomes like attacker 1 — but the inventory policy
 map still does not list it for Reserve, so the interceptor denies it. Identity
 issuance and authorization are separate gates.
+
+## Task 8 — Watch rotation
+
+### How far before expiry does rotation happen; why not at expiry
+
+The agent renews the SVID when the current one approaches expiry, within a
+renewal window, NOT at the expiry moment. Reasons:
+
+- New connections must never fail. Every handshake needs a currently-valid
+  cert; renewing at NotAfter would race against the exact moment of expiry.
+- Buffer against latency and stream failures — renew early, retry if needed,
+  never expose an invalid cert.
+- Established TLS connections survive cert expiry (session keys negotiated at
+  handshake; the cert is not revalidated mid-stream), so "lost connection" is
+  not the reason — "new connections must always succeed" is.
+
+### Attacker dumped checkout memory at 10:00 — what they can and cannot do
+
+They have at most one TTL (~2–4 minutes) before the dumped key expires:
+
+- CAN: present that SVID and complete an mTLS handshake, impersonating
+  checkout. Authorization still gates endpoints — they can only call what the
+  checkout identity is allowed to call (same as attacker-wrongid).
+- CANNOT renew: getting a fresh SVID requires being the attested process on
+  the node. The key lapses and stays lapsed.
+- A stolen k8s Secret is different: it is static (no expiry) and often shared
+  across many pods — one leak compromises every consumer, forever. A dumped
+  SVID key is one pod, for minutes.
+
+### Why the legitimate checkout pod never notices
+
+Rotation is invisible to the app: the stream quietly swaps the certificates
+underneath X509Source. No restart, no error, no reconnect — the TLS config
+keeps handshaking with whatever SVID is current. Rotation happens inside the
+subscription the app already holds.
+
+### Multiple replicas: same identity, different keys
+
+All replicas of one Deployment share the same SPIFFE ID, because the
+ClusterSPIFFEID template derives it from namespace + service account, which
+all replicas share:
+
+```
+spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}
+```
+
+But each replica holds its OWN private key and its own SVID — same identity
+card, different physical key per instance. Implications:
+
+- Authorization cannot tell replicas apart — they are all .../sa/checkout.
+  Correct for a stateless service: policy deals with the workload, not the
+  instance.
+- Compromise is per-instance: dumping one replica's memory gives that key
+  only, expiring in minutes; other replicas' keys are untouched.
+- For per-pod identity, change the template to use {{ .PodMeta.UID }} — then
+  the identity means "this exact pod", not "this service".

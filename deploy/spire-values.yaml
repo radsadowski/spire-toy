@@ -12,3 +12,4 @@ spire-server:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [shop]
+  defaultX509SvidTTL: 2m

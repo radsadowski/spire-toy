@@ -22,6 +22,14 @@ type server struct {
 	pb.UnimplementedInventoryServer
 }
 
+type x509ContextWatcher struct{}
+
+func (x509ContextWatcher) OnX509ContextUpdate(ctx context.Context, x509Context *workloadapi.X509Context) {
+	log.Printf("X509Context updated: %d SVIDs, %d bundles", len(x509Context.SVIDs), len(x509Context.DefaultSVID().Certificates))
+}
+
+func (x509ContextWatcher) OnX509ContextWatchError(err error) {}
+
 func (s *server) Reserve(ctx context.Context, req *pb.ReserveRequest) (*pb.ReserveResponse, error) {
 	id, ok := grpccredentials.PeerIDFromContext(ctx)
 	log.Printf("Reserve peer=%s ok=%v", id, ok)
@@ -53,6 +61,22 @@ func main() {
 		log.Fatalf("no SVID within 30s: %v", err)
 	}
 	defer source.Close()
+
+	go func() {
+		var last time.Time
+		for range time.Tick(10 * time.Second) {
+			log.Println("Checking SVID rotation...")
+			svid, err := source.GetX509SVID()
+			if err != nil {
+				continue
+			}
+			if na := svid.Certificates[0].NotAfter; !na.Equal(last) {
+				log.Printf("SVID rotated notAfter=%s", na)
+				last = na
+				log.Printf("Full SVID: %+v", svid)
+			}
+		}
+	}()
 
 	// td is the trust domain that is allowed to call the gRPC methods
 	td := spiffeid.RequireTrustDomainFromString("example.org")
