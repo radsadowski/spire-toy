@@ -1,9 +1,11 @@
 # Task 10 — Central SPIRE server for customer clusters
 
 Tracks A and B differ: **Option B has one central SPIRE server.** Your
-existing `spire-toy` cluster becomes the mothership. The customer cluster
-gets its identity from that server through its own agent. The customer pod
-still talks only to its local agent socket.
+`mothership` cluster is the central SPIRE server. Its default context is
+`kind-mothership`, matching `MOTHERSHIP_NAME=mothership` in the Makefile.
+The customer cluster uses `kind-customer` by default. Its agent obtains
+SVIDs from the central server. Customer pods still talk only to their
+local agent socket.
 
 ## Concept
 
@@ -20,7 +22,7 @@ that the application presents on every request.
 
 1. Check the mothership's trust domain:
    ```sh
-   kubectl --context kind-spire-toy -n spire get cm spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire get cm spire-server \
      -o jsonpath='{.data.server\.conf}' | grep -E 'trust_domain|default_x509_svid_ttl'
    ```
    Expect `example.org`. Every customer must use the same trust domain.
@@ -37,13 +39,13 @@ that the application presents on every request.
    Install the update. `helm upgrade` preserves the other values:
    ```sh
    make spire-install
-   kubectl --context kind-spire-toy -n spire rollout status \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire rollout status \
      statefulset/spire-server
    ```
 
 3. Check whether the server already knows agents other than the local agent:
    ```sh
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server agent list
    ```
    Existing agents from Tasks 1–9 belong to the mothership's nodes.
@@ -52,22 +54,22 @@ that the application presents on every request.
    and store it in the shell, not in the task file:
    ```sh
    export CUSTOMER=customer-a
-   export CUSTOMER_CTX=kind-spire-customer
-   export TOKEN=$(kubectl --context kind-spire-toy -n spire exec \
+   export CUSTOMER_CTX=kind-customer
+   export TOKEN=$(kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec \
      statefulset/spire-server -c spire-server -- spire-server token generate \
      -spiffeID spiffe://example.org/cluster/customer-a/agent -ttl 3600 | \
      awk -F': ' '{print $2}')
    ```
    This enrolls one agent. Inspect the generated entry before Task 11:
    ```sh
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server entry show | grep -A 7 customer-a
    ```
 
 5. Make the central registration endpoint reachable for the learning track.
    Use a separate terminal:
    ```sh
-   kubectl --context kind-spire-toy -n spire port-forward svc/spire-server 8443:443
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire port-forward svc/spire-server 8443:443
    ```
    The service exposes `443` for the registration connection, which is
    different from the server process's default internal registration port.
@@ -77,7 +79,7 @@ that the application presents on every request.
 6. Save the signing chain as a bootstrap bundle for the customer:
    ```sh
    mkdir -p /tmp/spire-toy-customer
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server bundle show -format pem > \
      /tmp/spire-toy-customer/bundle.pem
    openssl x509 -in /tmp/spire-toy-customer/bundle.pem -noout -subject

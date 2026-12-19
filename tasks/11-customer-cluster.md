@@ -28,17 +28,32 @@ central server signs the customer's workload SVID.
      - role: worker
    ```
    ```sh
-   kind create cluster --config kind-customer-config.yaml --name spire-customer
+   make customer-kind-up
    kubectl config get-contexts
    ```
-
-2. Make the server's bootstrap trust bundle available over a local test HTTP
-   server. Substitute your bundle URI as required for your host:
+   The create target uses the `CUSTOMER_NAME` from the Makefile
+   (`customer` by default, so the context is `kind-customer`). If your
+   existing cluster has another name, export an override before you run
+   the remaining commands:
    ```sh
-   python3 -m http.server 9099 --bind 0.0.0.0 --directory /tmp/spire-toy-customer
+   export CUSTOMER_CTX=kind-spire-customer-toy   # example: your existing cluster
+   export MOTHERSHIP_CTX=kind-mothership         # the current central cluster
    ```
-   The file is a public CA bundle, not the server's root private key. Do
-   not use this plain HTTP endpoint for production.
+
+2. Copy the public bootstrap bundle generated in Task 10 into every
+   customer node. This avoids a plain HTTP server; the chart accepts
+   `trustBundleHostPath` on an existing node:
+   ```sh
+   for NODE in $(kubectl --context "${CUSTOMER_CTX:-kind-customer}" get nodes \
+     -o jsonpath='{.items[*].metadata.name}'); do
+     docker exec "$NODE" mkdir -p /opt/spire-toy-customer
+     docker cp /tmp/spire-toy-customer/bundle.pem \
+       "$NODE:/opt/spire-toy-customer/bundle.pem"
+   done
+   ```
+   Use the same node-provisioning mechanism in your environment. Do not
+   put the root signing key into a Secret or into this bundle file. The
+   bundle contains CA certificates, not the private signing key.
 
 3. Write `deploy/customer/spire-agent-values.yaml`:
    ```yaml
@@ -53,12 +68,19 @@ central server signs the customer's workload SVID.
      externalServer: true
 
    spire-agent:
-     # The built-in join token plugin handles node attestation.
-     # The k8s PSAT plugin is optional in this exercise.
+     # Disable k8s PSAT, then enable exactly one node attestor: join_token.
+     # This chart validates that constraint at render time.
+     nodeAttestor:
+       k8sPSAT:
+         enabled: false
+     unsupportedBuiltInPlugins:
+       nodeAttestor:
+         join_token:
+           plugin_data: {}
      server:
        address: host.docker.internal
        port: 8443
-     trustBundleURL: "http://host.docker.internal:9099/bundle.pem"
+     trustBundleHostPath: /opt/spire-toy-customer/bundle.pem
      trustBundleFormat: pem
    spire-spiffe-oidc-discovery-provider:
      enabled: false
@@ -73,43 +95,44 @@ central server signs the customer's workload SVID.
    ```
    A server StatefulSet must not appear.
 
-   Install the agent and the CSI driver:
+   Install the CRDs, agent, and CSI driver:
    ```sh
-   helm upgrade --install agent-customer spire \
-     --repo https://spiffe.github.io/helm-charts-hardened/ \
-     --namespace spire --create-namespace \
-     --values deploy/customer/spire-agent-values.yaml --wait
+   make customer-install
    ```
+   The target runs `customer-crds` before the chart installation. This
+   ordering is necessary because the full chart creates ClusterSPIFFEID
+   and registration resources, even when its SPIRE server is disabled.
+   The values above disable PSAT as well, so this exercise uses only
+   join-token attestation.
 
 4. Give the customer agent the one-use join token from Task 10:
    ```sh
-   kubectl --context kind-spire-customer -n spire patch daemonset spire-agent \
-     --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["-config","/opt/spire/conf/agent/agent.conf","-joinToken","'"$TOKEN"'"]}]'
-   kubectl --context kind-spire-customer -n spire rollout status ds/spire-agent
+   make customer-join-token TOKEN="$TOKEN"
    ```
-   The token was generated in your current shell, not stored in a chart or
-   committed to Git. `-joinToken` is documented in the SPIRE Agent
-   configuration reference. If you prefer file-based injection, use
-   `-joinTokenFile` with a mounted bootstrap file.
+   The target adds `-joinToken` to the agent arguments and waits for the
+   daemon set to become ready. It refuses to patch if the variable is
+   empty. The token stays out of the chart and Git. If you prefer
+   file-based injection, use the same logic with the agent's documented
+   `-joinTokenFile` argument and a mounted bootstrap file.
 
 5. Inspect the agent's configuration and trust bootstrap:
    ```sh
-   kubectl --context kind-spire-customer -n spire get cm spire-agent \
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n spire get cm spire-agent \
      -o yaml | grep -A 12 -E 'agent \{|trust_bundle'
-   kubectl --context kind-spire-customer -n spire logs ds/spire-agent | \
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n spire logs ds/spire-agent | \
      grep -E 'attestation|trust_bundle|SVID'
    ```
 
 6. Verify the customer node on the central server:
    ```sh
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server agent list | grep -E 'customer-a|Token'
    ```
    Compare the assigned agent SPIFFE ID to the token's registration entry.
 
 7. Inspect what the agent retained for subsequent requests:
    ```sh
-   kubectl --context kind-spire-customer -n spire logs ds/spire-agent | \
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n spire logs ds/spire-agent | \
      grep -iE 'renew|SVID|mint|rotate'
    ```
 

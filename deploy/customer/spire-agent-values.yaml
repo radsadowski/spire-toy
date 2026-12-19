@@ -1,0 +1,27 @@
+global:
+  spire:
+    clusterName: customer-a
+    trustDomain: example.org
+    namespaces:
+      create: true
+
+spire-server:
+  externalServer: true
+
+spire-agent:
+  nodeAttestor:
+    k8sPSAT:
+      enabled: false
+  # The built-in join token plugin handles node attestation.
+  # The k8s PSAT plugin is optional in this exercise.
+  unsupportedBuiltInPlugins:
+    nodeAttestor:
+      join_token:
+        plugin_data: {}
+  server:
+    address: host.docker.internal
+    port: 8443
+  trustBundleHostPath: /opt/spire-toy-customer/bundle.pem
+  trustBundleFormat: pem
+spire-spiffe-oidc-discovery-provider:
+  enabled: false

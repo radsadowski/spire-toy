@@ -91,8 +91,9 @@ issuance, rotation, and changes to trust configuration.
      defaultX509SvidTTL: 1h
      agentTTL: 24h
    ```
-   Re-run `make spire-install`, and remove the local public test bundle
-   HTTP server and any temporary join token files.
+   Re-run `make spire-install`, and remove temporary bootstrap artifacts,
+   including `/tmp/spire-toy-customer` and any join token files. There is
+   no public bundle HTTP server to stop in this setup.
 
 ## Questions to answer in tasks/NOTES.md
 
