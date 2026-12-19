@@ -13,3 +13,8 @@ spire-server:
                 operator: In
                 values: [shop]
   defaultX509SvidTTL: 2m
+  nodeAttestor:
+    # joinToken is a one-time token thats being used by the mothership spire-server so that
+    # customer spire agents can attest and receive Agent SVID.
+    joinToken:
+      enabled: true
