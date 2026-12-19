@@ -19,21 +19,31 @@ Your application still decides which customer may perform an operation.
 
 ## Steps
 
-1. Register customer A's workload entry on the central server:
+1. Register customer A's workload entry on the central server. Resolve the
+   **current** customer agent's SPIFFE ID first. The workload needs that as
+   its parent ID; the friendly customer ID is not a substitute.
    ```sh
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   AGENT_ID=$(kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec \
+     statefulset/spire-server -c spire-server -- spire-server agent list | \
+     awk '/SPIFFE ID.*join_token/{print $NF; exit}')
+   test -n "$AGENT_ID" || { echo "No current join-token agent found" >&2; exit 1; }
+
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server entry create \
        -spiffeID spiffe://example.org/customer-a/checkout \
+       -parentID "$AGENT_ID" \
        -selector k8s:ns:shop -selector k8s:sa:checkout
    ```
    The registration selectors describe the pod that the **customer agent**
    reports. They need no direct API connection from the central server to
    the customer cluster. Keep the customer name in the SPIFFE ID so this
-   customer cannot impersonate a caller from another cluster.
+   customer cannot impersonate a caller from another cluster. If you use
+   several join-token agents, choose the ID from the agent's own
+   `Node attestation was successful` log line rather than the first match.
 
 2. Review the entry:
    ```sh
-   kubectl --context kind-spire-toy -n spire exec statefulset/spire-server \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire exec statefulset/spire-server \
      -c spire-server -- spire-server entry show \
        -spiffeID spiffe://example.org/customer-a/checkout
    ```
@@ -44,27 +54,29 @@ Your application still decides which customer may perform an operation.
    socket setup from `tasks/00-README.md`, not hostPath in real workloads.
    Load the existing image into the customer cluster:
    ```sh
-   kind load docker-image --name spire-customer spire-toy/checkout:dev
-   kubectl --context kind-spire-customer apply -f deploy/customer/workload.yaml
+   make build
+   kind load docker-image --name "${CUSTOMER_NAME:-customer}" spire-toy/checkout:dev
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" apply -f deploy/customer/workload.yaml
    ```
 
 4. Make the inventory endpoint available to the customer for this local
    exercise:
    ```sh
-   kubectl --context kind-spire-toy -n shop \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n shop \
      port-forward svc/inventory 9443:8443
    ```
    Point checkout at `host.docker.internal:9443` (the central service's
-   forwarded address) and preserve its SPIFFE server-ID check for the
-   inventory server. Replace hard-coded endpoints with an environment
-   variable if needed.
+   forwarded address) with `INVENTORY_ADDR` and preserve its SPIFFE
+   server-ID check for the inventory server. The supplied
+   `deploy/customer/workload.yaml` sets that address and mounts the CSI
+   socket.
 
    **Do not fetch a socket from the central cluster for this pod.** The
    customer agent's socket stays on its own node.
 
 5. Fetch the customer's SVID and log its ID, issuer, and expiry:
    ```sh
-   kubectl --context kind-spire-customer -n shop logs deploy/checkout | head -8
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n shop logs deploy/checkout | head -8
    ```
    Expected path:
    `spiffe://example.org/customer-a/checkout`. You should not see a SPIRE
@@ -75,13 +87,13 @@ Your application still decides which customer may perform an operation.
    interceptor from Task 5. Build, load, and restart inventory:
    ```sh
    make build load deploy
-   kubectl --context kind-spire-toy -n shop rollout restart deploy/inventory
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n shop rollout restart deploy/inventory
    ```
 
 7. Demonstrate the allowed call:
    ```sh
-   kubectl --context kind-spire-customer -n shop logs deploy/checkout | tail -5
-   kubectl --context kind-spire-toy -n shop logs deploy/inventory | \
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n shop logs deploy/checkout | tail -5
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n shop logs deploy/inventory | \
      grep customer-a
    ```
 

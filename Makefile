@@ -48,7 +48,10 @@ build:
 	for c in $(IMAGES); do docker build --build-arg CMD=$$c -t spire-toy/$$c:dev . ; done
 
 load:
-	for c in $(IMAGES); do kind load docker-image --name spire-toy spire-toy/$$c:dev ; done
+	for c in $(IMAGES); do kind load docker-image --name $(MOTHERSHIP_NAME) spire-toy/$$c:dev ; done
+
+customer-load:
+	for c in $(IMAGES); do kind load docker-image --name $(CUSTOMER_NAME) spire-toy/$$c:dev ; done
 
 deployy:
 	kubectl apply -f deploy/shop.yaml

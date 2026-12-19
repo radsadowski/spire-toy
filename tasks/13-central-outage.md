@@ -30,9 +30,9 @@ issuance, rotation, and changes to trust configuration.
    Keep the existing controller manager configuration. Upgrade and restart:
    ```sh
    make spire-install
-   kubectl --context kind-spire-toy -n spire rollout status \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire rollout status \
      statefulset/spire-server
-   kubectl --context kind-spire-toy -n shop rollout restart deploy/inventory
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n shop rollout restart deploy/inventory
    ```
 
 2. Prove the healthy initial state. The customer pod must have a current
@@ -44,9 +44,9 @@ issuance, rotation, and changes to trust configuration.
 
 3. Stop only the central SPIRE server. Inventory keeps running:
    ```sh
-   kubectl --context kind-spire-toy -n spire scale \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire scale \
      statefulset/spire-server --replicas=0
-   kubectl --context kind-spire-toy -n spire get pods
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire get pods
    ```
 
 4. **Immediately make another application call and explain why it still
@@ -55,7 +55,7 @@ issuance, rotation, and changes to trust configuration.
 
    Inspect the customer agent log for rotation failures:
    ```sh
-   kubectl --context kind-spire-customer -n spire logs ds/spire-agent | \
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n spire logs ds/agent-customer | \
      grep -iE 'error|failed|expire|renew|SVID'
    ```
 
@@ -63,8 +63,8 @@ issuance, rotation, and changes to trust configuration.
    application connection, rather than relying on an established TLS
    session:
    ```sh
-   kubectl --context kind-spire-customer -n shop rollout restart deploy/checkout
-   kubectl --context kind-spire-customer -n shop logs deploy/checkout
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n shop rollout restart deploy/checkout
+   kubectl --context "${CUSTOMER_CTX:-kind-customer}" -n shop logs deploy/checkout
    ```
    You should now see certificate/issuance errors or a handshake failure
    because the current client credential has expired and cannot be renewed.
@@ -75,9 +75,9 @@ issuance, rotation, and changes to trust configuration.
 
 6. Restore issuance:
    ```sh
-   kubectl --context kind-spire-toy -n spire scale \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire scale \
      statefulset/spire-server --replicas=1
-   kubectl --context kind-spire-toy -n spire rollout status \
+   kubectl --context "${MOTHERSHIP_CTX:-kind-mothership}" -n spire rollout status \
      statefulset/spire-server
    ```
    Verify that application mTLS works again without recreating any trust

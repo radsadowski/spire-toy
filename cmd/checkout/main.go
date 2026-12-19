@@ -31,9 +31,14 @@ func main() {
 	// SPIRE works!!!
 	// 2026/12/13 12:43:30 Call to Reserve failed: rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: unexpected ID "spiffe://example.org/ns/shop/sa/inventory\""
 
+	inventoryAddr := os.Getenv("INVENTORY_ADDR")
+	if inventoryAddr == "" {
+		inventoryAddr = "inventory.shop.svc:8443"
+	}
+
 	creds := grpccredentials.MTLSClientCredentials(source, source,
 		tlsconfig.AuthorizeID(serverID))
-	conn, err := grpc.NewClient("inventory.shop.svc:8443",
+	conn, err := grpc.NewClient(inventoryAddr,
 		grpc.WithTransportCredentials(creds))
 	if err != nil {
 		log.Fatalf("failed to connect: %v", err)

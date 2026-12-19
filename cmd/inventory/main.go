@@ -47,10 +47,12 @@ func main() {
 	checkout := spiffeid.RequireFromString("spiffe://example.org/ns/shop/sa/checkout")
 	reporting := spiffeid.RequireFromString("spiffe://example.org/ns/shop/sa/reporting")
 
+	checkoutExternalCluster := spiffeid.RequireFromString("spiffe://example.org/customer-a/checkout")
+
 	// policy defines which SPIFFE IDs are allowed to call which gRPC methods
 	policy := authz.Policy{
-		"/inventory.Inventory/Reserve": {checkout},
-		"/inventory.Inventory/Get":     {checkout, reporting},
+		"/inventory.Inventory/Reserve": {checkout, checkoutExternalCluster},
+		"/inventory.Inventory/Get":     {checkout, reporting, checkoutExternalCluster},
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
