@@ -56,6 +56,32 @@ The server is a StatefulSet with two containers. Always use:
 kubectl -n spire exec statefulset/spire-server -c spire-server -- spire-server <cmd>
 ```
 
+## Option B learning track (central SPIRE server)
+
+Finish Task 4 first, because it provides the working mTLS Go services.
+The original `spire-toy` cluster becomes the mothership. A second kind
+cluster, `spire-customer`, runs only agents and the customer workload.
+
+| # | Task | Concept |
+|---|------|---------|
+| 10 | Central SPIRE server | Join-token attestation and central registration endpoint |
+| 11 | Customer agent | Agent-only install, outbound issuance, trust bootstrap |
+| 12 | Customer authorization | Customer-specific IDs, application allow-list |
+| 13 | Central outage | Existing certs vs. renewal, new handshakes after expiry |
+
+Keep these network connections distinct:
+
+- Agent-to-server gRPC: node attestation and SVID issuance, including
+  trust-bootstrap handling.
+- Application gRPC: the customer pod presents its workload SVID to the
+  application over mTLS.
+
+Do not send pods to a remote Workload API socket. A pod always uses its
+local agent socket. Customer SPIRE infrastructure is signed centrally in
+this option; local facts come from the customer agent and local kubelet.
+Use join tokens only for initial node enrollment. Do not keep them in Git
+or in application configuration.
+
 ## Rules
 
 - Go only. One module. No service mesh. No sidecars. No cert files on disk.
