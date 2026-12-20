@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"log"
-	"net"
 	"time"
 
 	pb "github.com/radsawdowski/spire-toy/api/inventory"
 	"github.com/radsawdowski/spire-toy/internal/authz"
+	"github.com/radsawdowski/spire-toy/internal/portmux"
 	"github.com/spiffe/go-spiffe/v2/spiffegrpc/grpccredentials"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
@@ -87,22 +87,50 @@ func main() {
 	creds := grpccredentials.MTLSServerCredentials(source, source,
 		tlsconfig.AuthorizeMemberOf(td))
 
-	// srv is the gRPC server that uses the credentials and the authorization policy
-	srv := grpc.NewServer(grpc.Creds(creds),
+	// Both servers use the same authz interceptors. The mTLS server also
+	// requires a trust-domain SVID; the plaintext server has no credentials,
+	// so the interceptor sees no SPIFFE identity and returns Unauthenticated.
+	interceptors := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(authz.Unary(policy)),
-		grpc.ChainStreamInterceptor(authz.Stream(policy)))
+		grpc.ChainStreamInterceptor(authz.Stream(policy)),
+	}
 
-	healthpb.RegisterHealthServer(srv, health.NewServer())
+	// srv is the gRPC server that uses the credentials and the authorization policy
+	srv := grpc.NewServer(append([]grpc.ServerOption{grpc.Creds(creds)}, interceptors...)...)
+	// plainSrv without gates
+	plainSrv := grpc.NewServer()
+	// plainSrv := grpc.NewServer(interceptors...)
 
-	lis, err := net.Listen("tcp", ":8443")
+	healthSrv := health.NewServer()
+	healthpb.RegisterHealthServer(srv, healthSrv)
+	healthpb.RegisterHealthServer(plainSrv, healthSrv)
+
+	pb.RegisterInventoryServer(srv, &server{})
+	pb.RegisterInventoryServer(plainSrv, &server{})
+
+	// One TCP port accepts both mTLS and plaintext gRPC: cmux-style TLS
+	// sniffing routes TLS connections to srv and the rest to plainSrv.
+	lis, err := portmux.Listen(":8443", 5*time.Second)
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
 	}
-	pb.RegisterInventoryServer(srv, &server{})
+	defer lis.Close()
 
 	log.Println("Server running on port 8443")
+	log.Println("Accepting mTLS and plaintext gRPC on the same port")
 
-	if err := srv.Serve(lis); err != nil {
+	go func() {
+		if err := srv.Serve(lis.TLS); err != nil {
+			log.Fatalf("mTLS server failed: %v", err)
+		}
+	}()
+	go func() {
+		if err := plainSrv.Serve(lis.Plain); err != nil {
+			log.Fatalf("plaintext server failed: %v", err)
+		}
+	}()
+
+	if err := lis.Serve(); err != nil {
 		log.Fatalf("failed to serve: %v", err)
 	}
 }

@@ -57,6 +57,7 @@ deployy:
 	kubectl apply -f deploy/shop.yaml
 	kubectl apply -f deploy/attacker-wrongid.yaml
 	kubectl apply -f deploy/rouge.yaml
+	kubectl apply -f deploy/plaintext.yaml
 
 demo:
 	./scripts/demo.sh

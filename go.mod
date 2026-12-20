@@ -3,6 +3,7 @@ module github.com/radsawdowski/spire-toy
 go 1.26.2
 
 require (
+	github.com/soheilhy/cmux v0.1.5
 	github.com/spiffe/go-spiffe/v2 v2.10.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
